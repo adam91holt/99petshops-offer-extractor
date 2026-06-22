@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import traceback
+import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -13,7 +14,66 @@ ROOT = Path(__file__).resolve().parent
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
-from extract_99petshops import parse_product_url  # type: ignore[import-not-found]  # noqa: E402
+from extract_99petshops import (  # type: ignore[import-not-found]  # noqa: E402
+    classify_detail_status,
+    merchant_search_url,
+    parse_product_url,
+)
+
+CACHE = ROOT / ".cache" / "extracts"
+DATA = ROOT / "data"
+
+
+def product_id_from_url(url: str) -> str | None:
+    match = re.search(r"/p/(\d+)/", url)
+    return match.group(1) if match else None
+
+
+def cache_path_for(url: str) -> Path | None:
+    product_id = product_id_from_url(url)
+    return CACHE / f"{product_id}.json" if product_id else None
+
+
+def save_cached_result(url: str, result: dict) -> None:
+    path = cache_path_for(url)
+    if not path:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def normalize_cached_result(result: dict) -> dict:
+    product = result.get("product") or {}
+    for offer in product.get("offers") or []:
+        offer.setdefault("fallback_search_url", merchant_search_url(offer.get("store"), offer.get("retailer_title")))
+        offer.setdefault("detail_status", classify_detail_status(offer))
+    return result
+
+
+def load_cached_result(url: str) -> dict | None:
+    product_id = product_id_from_url(url)
+    if not product_id:
+        return None
+    candidates = [CACHE / f"{product_id}.json"]
+    candidates.extend(sorted(DATA.glob(f"99petshops_{product_id}*.json"), key=lambda p: p.stat().st_mtime, reverse=True))
+    for path in candidates:
+        if not path.exists():
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        products = data.get("products")
+        if "product" in data:
+            result = data
+        elif isinstance(products, list) and products:
+            result = {"url": url, "metadata": {"cached_from": str(path)}, "product": products[0]}
+        else:
+            continue
+        result = normalize_cached_result(json.loads(json.dumps(result)))
+        result["cache"] = {"hit": True, "path": str(path), "reason": "live_fetch_blocked_or_failed"}
+        return result
+    return None
 
 HTML = r"""
 <!doctype html>
@@ -130,7 +190,8 @@ $('form').addEventListener('submit', async (e) => {
     const resp = await fetch('/api/extract', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({url: $('url').value, max_offer_details: Number($('limit').value)})});
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || 'Request failed');
-    $('status').textContent = `Done: ${data.product?.offers?.length || 0} offers extracted.`;
+    const cacheNote = data.cache?.hit ? ` Served from cache because live fetch was blocked: ${data.live_error || ''}` : '';
+    $('status').textContent = `Done: ${data.product?.offers?.length || 0} offers extracted.${cacheNote}`;
     render(data);
   } catch (err) {
     $('status').textContent = '';
@@ -184,12 +245,22 @@ class Handler(BaseHTTPRequestHandler):
                 return
             max_offer_details = int(payload.get("max_offer_details") or 25)
             max_offer_details = max(0, min(max_offer_details, 100))
-            result = parse_product_url(
-                url,
-                scrape_offer_gtins=True,
-                max_offer_details=max_offer_details,
-            )
-            json_response(self, 200, result)
+            try:
+                result = parse_product_url(
+                    url,
+                    scrape_offer_gtins=True,
+                    max_offer_details=max_offer_details,
+                )
+                result["cache"] = {"hit": False}
+                save_cached_result(url, result)
+                json_response(self, 200, result)
+            except Exception as exc:
+                cached = load_cached_result(url)
+                if cached is not None:
+                    cached["live_error"] = str(exc)
+                    json_response(self, 200, cached)
+                    return
+                raise
         except Exception as exc:
             json_response(self, 500, {"error": str(exc), "traceback": traceback.format_exc(limit=5)})
 
