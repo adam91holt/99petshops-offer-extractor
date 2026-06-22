@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>99PetShops Offer Extractor</title>
+  <style>
+    :root{color-scheme:dark;--bg:#080b12;--card:#111827;--muted:#9ca3af;--text:#f9fafb;--accent:#38bdf8;--good:#34d399;--line:#253044}
+    body{margin:0;font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;background:radial-gradient(circle at top left,#10243a,#080b12 45%);color:var(--text)}
+    main{max-width:980px;margin:0 auto;padding:54px 18px 90px} h1{font-size:clamp(38px,6vw,76px);letter-spacing:-.07em;line-height:.92;margin:0 0 16px}.lede{font-size:20px;color:var(--muted);line-height:1.45;max-width:780px}.panel{background:rgba(17,24,39,.88);border:1px solid var(--line);border-radius:24px;padding:22px;margin:22px 0;box-shadow:0 24px 80px rgba(0,0,0,.35)}
+    code,pre{background:#050912;border:1px solid var(--line);border-radius:12px;color:#dbeafe}code{padding:2px 6px}pre{padding:16px;overflow:auto}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.stat{background:#0b1320;border:1px solid var(--line);border-radius:16px;padding:16px}.stat b{display:block;font-size:30px}.stat span{color:var(--muted);font-size:13px}.button{display:inline-block;background:linear-gradient(135deg,#38bdf8,#34d399);color:#03111c;text-decoration:none;border-radius:14px;padding:14px 18px;font-weight:900;margin-right:10px}.muted{color:var(--muted)}a{color:#7dd3fc}@media(max-width:760px){.grid{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+<main>
+  <h1>99PetShops Offer Extractor</h1>
+  <p class="lede">Paste a 99PetShops product URL into the Python web app and it returns the offer rows, resolved merchant URLs, prices, shipping, GTIN/barcode candidates, Shopify/BigCommerce identifiers, and page metadata.</p>
+  <p><a class="button" href="https://github.com/Adam91holt/99petshops-offer-extractor">GitHub repo</a><a class="button" href="https://github.com/Adam91holt/99petshops-offer-extractor#run-the-app">Run locally</a></p>
+  <section class="grid">
+    <div class="stat"><b>23</b><span>offers extracted from the 1584 sample</span></div>
+    <div class="stat"><b>12</b><span>offers with validated GTINs</span></div>
+    <div class="stat"><b>20</b><span>offers with merchant identifiers</span></div>
+  </section>
+  <section class="panel">
+    <h2>Run the live extractor</h2>
+    <p class="muted">GitHub Pages is static and cannot run the Python backend. The live extractor is the repo app:</p>
+    <pre>git clone https://github.com/Adam91holt/99petshops-offer-extractor.git
+cd 99petshops-offer-extractor
+python3 app.py
+# open http://127.0.0.1:8787</pre>
+  </section>
+  <section class="panel">
+    <h2>API example</h2>
+    <pre>curl -s http://127.0.0.1:8787/api/extract \
+  -H 'content-type: application/json' \
+  -d '{"url":"https://99petshops.com.au/p/1584/Royal-Canin-Cat-Indoor-Adult-4kg","max_offer_details":25}'</pre>
+  </section>
+  <section class="panel">
+    <h2>What it extracts</h2>
+    <ul>
+      <li>99PetShops metadata: title, description, JSON-LD, product_master_id, lowest price, offer count.</li>
+      <li>Offer rows: store, retailer title, price, shipping, unit price, 99 goto URL.</li>
+      <li>Resolved merchant links when not blocked by Turnstile/affiliate protections.</li>
+      <li>Validated GTINs/barcodes from Shopify <code>/products/&lt;handle&gt;.js</code>, BigCommerce/HTML fields, JSON-LD and meta tags.</li>
+      <li>Merchant identifiers: Shopify product/variant IDs, SKUs, BigCommerce UPC/MPN/SKU.</li>
+    </ul>
+  </section>
+</main>
+</body>
+</html>
