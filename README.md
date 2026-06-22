@@ -38,7 +38,7 @@ curl -s http://127.0.0.1:8787/api/extract \
   -d '{"url":"https://99petshops.com.au/p/1584/Royal-Canin-Cat-Indoor-Adult-4kg","max_offer_details":25}'
 ```
 
-The app is stdlib-only. It does live read-only HTTP against 99PetShops and outbound merchant PDPs, so Cloudflare Turnstile can still block some `/goto` resolution; blocked links are returned with explicit errors.
+The app is stdlib-only. It does live read-only HTTP against 99PetShops and outbound merchant PDPs, so Cloudflare Turnstile can still block some `/goto` resolution; blocked links are returned with explicit statuses (`blocked_403`, `blocked_turnstile`, `detail_not_found`, `skipped_detail_budget`) and fallback merchant-search URLs where possible.
 
 ## Quick start
 

@@ -95,10 +95,12 @@ function render(data) {
     const gtins = o.gtins || (o.gtin ? [o.gtin] : []);
     const ids = o.merchant_identifiers ? Object.entries(o.merchant_identifiers).map(([k,v]) => `<div><b>${esc(k)}</b>: ${esc(Array.isArray(v) ? v.join(', ') : v)}</div>`).join('') : '<span class="muted">none</span>';
     const err = o.detail_error || o.shopify_product_js_error;
+    const status = o.detail_status || (err ? 'detail_error' : 'not_attempted');
+    const fallback = o.fallback_search_url ? `<div><a href="${esc(o.fallback_search_url)}" target="_blank" rel="noreferrer">fallback merchant search</a></div>` : '';
     return `<article class="offer">
-      <div><div class="store">${esc(o.store || 'Unknown store')}</div><div class="muted">${esc(o.shipping || '')}</div></div>
+      <div><div class="store">${esc(o.store || 'Unknown store')}</div><div class="muted">${esc(o.shipping || '')}</div><span class="chip ${status.includes('blocked') || status.includes('not_found') ? 'warn' : ''}">${esc(status)}</span></div>
       <div><div class="price">${money(o.price)}</div><div class="muted">${esc(o.unit_price_text || '')}</div></div>
-      <div><a href="${esc(o.resolved_url || o.goto_url || '#')}" target="_blank" rel="noreferrer">${esc(o.resolved_url || o.goto_url || 'No URL')}</a><div class="muted">${esc(o.retailer_title || '')}</div>${err ? `<div class="chip warn">${esc(err)}</div>` : ''}</div>
+      <div><a href="${esc(o.resolved_url || o.goto_url || '#')}" target="_blank" rel="noreferrer">${esc(o.resolved_url || o.goto_url || 'No URL')}</a><div class="muted">${esc(o.retailer_title || '')}</div>${fallback}${err ? `<div class="chip warn">${esc(err)}</div>` : ''}</div>
       <div><div class="chips">${chips(gtins,'good')}${o.gtin_source ? `<span class="chip">${esc(o.gtin_source)}</span>` : ''}</div><details><summary class="muted">merchant identifiers</summary>${ids}</details></div>
     </article>`;
   }).join('');

@@ -14,6 +14,46 @@ from common import fetch_text, now_iso, polite_sleep, resolve_redirect
 
 BASE = "https://99petshops.com.au"
 
+STORE_SEARCH_URLS = {
+    "Pet Circle": "https://www.petcircle.com.au/search?q={q}",
+    "Petbarn": "https://www.petbarn.com.au/search?text={q}",
+    "PETstock": "https://www.petstock.com.au/search?query={q}",
+    "PetPost": "https://www.petpost.com.au/search?q={q}",
+    "Jumbo Pets": "https://www.jumbopets.com.au/search.php?search_query={q}",
+    "Pet Chemist": "https://petchemist.com.au/search?q={q}",
+    "Pet City": "https://www.petcity.com.au/search?q={q}",
+    "eBay": "https://www.ebay.com.au/sch/i.html?_nkw={q}",
+}
+
+
+def merchant_search_url(store: str | None, title: str | None) -> str | None:
+    if not store or not title:
+        return None
+    template = STORE_SEARCH_URLS.get(store)
+    if not template:
+        return None
+    return template.format(q=quote_plus(title))
+
+
+def classify_detail_status(offer: dict) -> str:
+    if offer.get("gtin") or offer.get("gtins"):
+        return "gtin_enriched"
+    if offer.get("merchant_identifiers"):
+        return "identifiers_only"
+    err = offer.get("detail_error") or offer.get("shopify_product_js_error")
+    if err:
+        text = str(err).lower()
+        if "403" in text or "forbidden" in text:
+            return "blocked_403"
+        if "404" in text or "not found" in text:
+            return "detail_not_found"
+        if "turnstile" in text or "challenge" in text:
+            return "blocked_turnstile"
+        return "detail_error"
+    if offer.get("resolved_url"):
+        return "resolved_no_identifiers"
+    return "not_attempted"
+
 
 def clean_text(value: str | None) -> str | None:
     if value is None:
@@ -190,9 +230,11 @@ def scrape_offer_detail(offer: dict) -> None:
     resolved_url = resolve_redirect_chain(offer["goto_url"])
     offer["resolved_url"] = resolved_url
     if not resolved_url or not resolved_url.startswith(("http://", "https://")):
+        offer["detail_status"] = classify_detail_status(offer)
         return
     if resolved_url.startswith(BASE):
         offer["detail_error"] = "99PetShops goto did not resolve (likely Turnstile/challenge); retry with browser-backed capture or known merchant URL"
+        offer["detail_status"] = classify_detail_status(offer)
         return
     shopify_js = shopify_product_js_url(resolved_url)
     if shopify_js:
@@ -207,6 +249,7 @@ def scrape_offer_detail(offer: dict) -> None:
                 if len(gtins) == 1:
                     offer["gtin"] = gtins[0]
                 offer["gtins"] = gtins
+                offer["detail_status"] = classify_detail_status(offer)
                 return
         except Exception as exc:
             offer["shopify_product_js_error"] = str(exc)
@@ -214,6 +257,7 @@ def scrape_offer_detail(offer: dict) -> None:
         text = fetch_text(resolved_url, headers={"Accept": "text/html,application/xhtml+xml"})
     except Exception as exc:
         offer["detail_error"] = str(exc)
+        offer["detail_status"] = classify_detail_status(offer)
         return
     identifiers = extract_identifiers_from_html(text)
     if any(identifiers.values()):
@@ -224,6 +268,7 @@ def scrape_offer_detail(offer: dict) -> None:
         if len(gtins) == 1:
             offer["gtin"] = gtins[0]
         offer["gtins"] = gtins
+    offer["detail_status"] = classify_detail_status(offer)
 
 
 def summarize_offers(offers: list[dict]) -> dict:
@@ -277,13 +322,17 @@ def parse_offer(anchor_html: str) -> dict:
     shipping = re.search(r'<(?:p|span) class="shipping">\s*([^<]+)', anchor_html)
     unit_price = re.search(r'<p class="unit-price">\s*([^<]+)', anchor_html)
     goto_url = urljoin(BASE, html.unescape(href.group(1))) if href else None
+    store = html.unescape(onclick.group(1)) if onclick else None
+    title = html.unescape(onclick.group(2)) if onclick else None
     return {
-        "store": html.unescape(onclick.group(1)) if onclick else None,
-        "retailer_title": html.unescape(onclick.group(2)) if onclick else None,
+        "store": store,
+        "retailer_title": title,
         "price": to_float((sp_price or highlighted).group(1) if (sp_price or highlighted) else None),
         "shipping": clean_text(shipping.group(1)) if shipping else None,
         "unit_price_text": clean_text(unit_price.group(1)) if unit_price else None,
         "goto_url": goto_url,
+        "fallback_search_url": merchant_search_url(store, title),
+        "detail_status": "not_attempted",
     }
 
 
@@ -320,7 +369,12 @@ def parse_product_chunk(
             polite_sleep(0.05)
         elif resolve and offer.get("goto_url"):
             offer["resolved_url"] = resolve_redirect_chain(offer["goto_url"]) or resolve_redirect(offer["goto_url"])
+            offer["detail_status"] = classify_detail_status(offer)
             polite_sleep(0.05)
+        elif scrape_offer_gtins and detail_budget is not None and detail_budget[0] <= 0:
+            offer["detail_status"] = "skipped_detail_budget"
+        else:
+            offer["detail_status"] = classify_detail_status(offer)
         offers.append(offer)
     summary = summarize_offers(offers)
     return {
